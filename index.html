@@ -444,11 +444,11 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
     <label class="f-lbl" id="lvProofLabel">證明文件照片（病假必附）<span class="f-req">*</span></label>
     <div class="photo-upload" id="lvPhotoBox">
       <input type="file" accept="image/*" capture="environment" onchange="handleLvPhoto(this)" id="lvPhotoInput"/>
-      <div id="lvPhotoPlaceholder">📷 點擊拍照或上傳（診斷證明／掛號收據）</div>
+      <div id="lvPhotoPlaceholder">📷 點擊拍照或上傳（看診收據／健保快易通截圖／診斷證明書）</div>
       <img id="lvPhotoPreview" class="photo-preview"/>
     </div>
   </div>
-  <div id="proofNote" style="display:none;padding:0 14px 8px"><div class="banner buf" style="margin:0">⚠️ 病假需在就診後 3 個工作天內將證明交給 HR，否則轉為事假（無薪）。</div></div>
+  <div id="proofNote" style="display:none;padding:0 14px 8px"><div class="banner buf" id="proofNoteText" style="margin:0">⚠️ 申請病假者，須於銷假上班當日補附醫療院所看診收據、健保快易通就醫紀錄截圖或醫師診斷證明書；僅提供藥袋者不予採認，未依限補齊證明者改以事假辦理。</div></div>
   <div class="f-grp"><button class="btn-sub green" onclick="submitLeave()">送出申請 →</button></div>
   <div style="padding:0 14px 6px;font-size:12px;font-weight:700;color:var(--ink)">請假紀錄</div>
   <div style="padding:0 14px" id="leaveRecs"><div class="empty">尚無請假紀錄</div></div>
@@ -2369,7 +2369,9 @@ function selectLeave(k){
   S.leaveType=k;renderLeaveGrid();
   const lt=LEAVE_TYPES.find(x=>x.key===k);
   $('proofBanner').style.display=lt?.requireProof?'flex':'none';
-  $('proofNote').style.display=lt?.requireProof?'block':'none';
+  // 注意事項只在病假顯示（產檢假的證明規定不同）；病假不用「核准後再補」的舊說法
+  $('proofNote').style.display=(k==='sick')?'block':'none';
+  $('proofBanner').style.display=(k==='sick')?'none':(lt?.requireProof?'flex':'none');
   $('lvProofWrap').style.display=lt?.requireProof?'block':'none';
   const proofLabelText={sick:'證明文件照片（病假必附）',checkup:'證明文件照片（媽媽手冊蓋章頁或產檢就診證明，必附）'};
   if($('lvProofLabel'))$('lvProofLabel').innerHTML=(proofLabelText[k]||'證明文件照片')+'<span class="f-req">*</span>';
@@ -2400,7 +2402,7 @@ function submitLeave(){
   }
   // 需證明的假別（病假／產檢假）必須附照片
   if(lt.requireProof&&!S.lvPhotoDataUrl){
-    toast(S.leaveType==='checkup'?'產檢假需上傳媽媽手冊蓋章頁或產檢就診證明':'此假別需上傳證明照片（診斷證明/掛號收據）','err');
+    toast(S.leaveType==='checkup'?'產檢假需上傳媽媽手冊蓋章頁或產檢就診證明':'病假需上傳看診收據、健保快易通就醫紀錄截圖或診斷證明書（藥袋不予採認）','err');
     return;
   }
   // 申請時限規則檢查（違反時警告並標注，由主管特別核准）
