@@ -150,11 +150,11 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
 .lc-emoji{font-size:28px;margin-bottom:6px}.lc-name{font-size:15px;font-weight:900;color:var(--ink)}
 .lc-note{font-size:10px;color:#aaa;margin-top:2px}.lc-bal{font-size:15px;font-weight:900;margin-top:3px;display:none}
 .leave-rec{background:var(--white);border-radius:10px;padding:10px 12px;margin-bottom:7px;border-left:4px solid var(--gold);display:flex;align-items:flex-start;gap:8px}
-.leave-rec.approved{border-color:var(--green)}.leave-rec.rejected{border-color:var(--red)}.leave-rec.pending{border-color:var(--purple)}
+.leave-rec.approved{border-color:var(--green)}.leave-rec.rejected{border-color:var(--red)}.leave-rec.pending{border-color:var(--purple)}.leave-rec.need_info{border-color:var(--orange)}
 .lr-info{flex:1}.lr-type{font-size:12px;font-weight:700;color:var(--ink)}.lr-dates{font-size:10px;color:#aaa;margin-top:2px}
 .lr-proof{font-size:10px;color:var(--orange);margin-top:2px}
 .lr-status{font-size:10px;font-weight:700;padding:2px 6px;border-radius:10px;white-space:nowrap}
-.lr-status.pending{background:var(--purple-lt);color:var(--purple)}.lr-status.approved{background:var(--green-lt);color:var(--green)}.lr-status.rejected{background:var(--red-lt);color:var(--red)}
+.lr-status.pending{background:var(--purple-lt);color:var(--purple)}.lr-status.approved{background:var(--green-lt);color:var(--green)}.lr-status.rejected{background:var(--red-lt);color:var(--red)}.lr-status.need_info{background:var(--orange-lt);color:var(--orange)}
 .lr-actions{display:flex;gap:5px;margin-top:6px}
 .lr-btn{flex:1;padding:5px;border:none;border-radius:6px;font-size:10px;font-weight:700;cursor:pointer}
 .lr-btn.approve{background:var(--green-lt);color:var(--green)}.lr-btn.reject{background:var(--red-lt);color:var(--red)}.lr-btn.del{background:var(--red-lt);color:var(--red)}
@@ -706,6 +706,17 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
   </div>
 </div>
  
+<!-- 請求補件 Modal -->
+<div class="modal-overlay" id="needInfoModal">
+  <div class="modal-box">
+    <div class="modal-title">📝 請求補件 <button class="modal-close" onclick="closeModal('needInfoModal')">✕</button></div>
+    <div id="needInfoWho" style="font-size:12px;color:#888;margin-bottom:8px"></div>
+    <textarea class="f-textarea" id="needInfoText" rows="4" maxlength="200" placeholder="例：請補 12/11 當天的就診收據或診斷證明"></textarea>
+    <div style="font-size:11px;color:#999;margin-bottom:8px">送出後會用 LINE 通知員工，內容會原文傳給對方。</div>
+    <button class="btn-sub green" id="needInfoSubmit" onclick="submitNeedInfo()">送出並通知員工 →</button>
+  </div>
+</div>
+
 <!-- 薪資設定 Modal -->
 <div class="modal-overlay" id="salaryModal">
   <div class="modal-box">
@@ -1053,6 +1064,7 @@ async function loadLeaves(empId) {
           empName: emp?.name || r.emp_id,
           subsidyEligible: !!r.subsidy_eligible,
           subsidyHalfDays: r.subsidy_half_days ? Number(r.subsidy_half_days) : 0,
+          reviewNote: r.review_note || '',
         };
       });
       renderLeaveRecs();
@@ -1925,7 +1937,7 @@ function buildMyAttendanceRows(empId, year, month){
     const sh=getShift(ds);
     const hol=holidayOf(ds);
     const leave=leaves.find(r=>r.status==='approved'&&r.start<=ds&&r.end>=ds);
-    const pendingLeave=!leave&&leaves.some(r=>r.status==='pending'&&r.start<=ds&&r.end>=ds);
+    const pendingLeave=!leave&&leaves.some(r=>(r.status==='pending'||r.status==='need_info')&&r.start<=ds&&r.end>=ds);
     const row={ds:ds,wd:wd,rec:v,sched:'—',inT:v.inT,outT:v.outT,work:'—',tags:[],missing:[],pendingMk:[],off:false,alert:false,note:''};
     if(v.inT&&v.outT){
       const a=v.inT.split(':').map(Number), b=v.outT.split(':').map(Number);
@@ -2453,12 +2465,16 @@ function renderLeaveRecs(){
   const recs=role.canViewAll?S.leaveRecords:S.leaveRecords.filter(r=>r.empId===u.empId);
   const el=$('leaveRecs');
   if(!recs.length){el.innerHTML='<div class="empty">尚無請假紀錄</div>';return;}
-  const sMap={pending:'待主管核准',approved:'已核准',rejected:'已拒絕'};
+  const sMap={pending:'待主管核准',need_info:'待補件',approved:'已核准',rejected:'已拒絕'};
   el.innerHTML=recs.map(r=>{
     const emp=S.employees.find(e=>e.id===r.empId);
     let actions='';
     if(role.canApproveLeave&&r.status==='pending')
-      actions=`<div class="lr-actions"><button class="lr-btn approve" onclick="approveLeave(${r.id})">✅ 核准</button><button class="lr-btn reject" onclick="rejectLeave(${r.id})">❌ 拒絕</button></div>`;
+      actions=`<div class="lr-actions"><button class="lr-btn approve" onclick="approveLeave(${r.id})">✅ 核准</button><button class="lr-btn reject" onclick="rejectLeave(${r.id})">❌ 拒絕</button></div><div class="lr-actions"><button class="lr-btn" style="background:var(--orange-lt);color:var(--orange)" onclick="requestLeaveInfo(${r.id})">📝 請求補件</button></div>`;
+    else if(role.canApproveLeave&&r.status==='need_info')
+      actions=`<div class="lr-actions"><button class="lr-btn approve" onclick="approveLeave(${r.id})">✅ 核准</button><button class="lr-btn reject" onclick="rejectLeave(${r.id})">❌ 拒絕</button></div><div class="lr-actions"><button class="lr-btn" style="background:var(--orange-lt);color:var(--orange)" onclick="requestLeaveInfo(${r.id})">📝 修改補件說明</button>${role.canDeleteLeave?`<button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button>`:''}</div>`;
+    else if(r.status==='need_info'&&role.canDeleteLeave)
+      actions=`<div class="lr-actions"><button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button></div>`;
     // 已核准的假單只有老闆能取消；行政主管（canDeleteLeave）只能取消「待核准」的假單
     else if(r.status==='approved'&&S.role==='owner')
       actions=`<div class="lr-actions"><button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button></div>`;
@@ -2471,6 +2487,7 @@ function renderLeaveRecs(){
         <div class="lr-type">${r.name}</div>
         <div class="lr-dates">${r.start} ～ ${r.end}${r.dayPart==='am'?'｜上半天':r.dayPart==='pm'?'｜下半天':r.dayPart==='custom'?`｜${r.customHours||''} 小時`:''}${r.reason?' ｜'+r.reason:''}${r.proofPhoto?` ｜<span style="color:var(--green);font-weight:900" onclick="event.stopPropagation();showProof(${typeof r.id==='string'?`'${r.id}'`:r.id})">📎 看證明</span>`:''}</div>
         ${r.requireProof&&r.status==='approved'?`<div class="lr-proof">📎 請補交就醫證明給 HR</div>`:''}
+        ${r.status==='need_info'&&r.reviewNote?`<div class="lr-proof" style="color:var(--orange);font-weight:700">📝 待補件：${escHtml(r.reviewNote)}</div>`:''}
         ${r.type==='checkup'&&r.subsidyEligible?`<div class="lr-proof" style="color:var(--gold)">🏛️ 可申請勞保局薪資補助（${r.subsidyHalfDays} 個半天）</div>`:''}
         ${actions}
       </div>
@@ -2508,6 +2525,44 @@ async function approveLeave(id){
     }
   }
   renderLeaveRecs();toast('✅ 假單已核准','ok');
+}
+function escHtml(t){
+  return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});
+}
+// 請求補件：只有可核准假單的角色（老闆）能用；寫入補件說明後以 LINE 通知員工本人
+let S_needInfoId=null;
+async function requestLeaveInfo(id){
+  if(!ROLES[S.role].canApproveLeave){toast('只有老闆可請求補件','err');return;}
+  if(!(await verifyActor('canApproveLeave'))) return;
+  const rec=S.leaveRecords.find(r=>r.id===id);
+  if(!rec||(rec.status!=='pending'&&rec.status!=='need_info')){toast('此假單已處理，無法請求補件','warn');return;}
+  S_needInfoId=id;
+  $('needInfoWho').textContent=(S.employees.find(e=>e.id===rec.empId)?.name||'')+'｜'+rec.name+' '+rec.start+(rec.end!==rec.start?' ～ '+rec.end:'');
+  $('needInfoText').value=rec.reviewNote||'';
+  openModal('needInfoModal');
+}
+async function submitNeedInfo(){
+  const id=S_needInfoId;
+  const note=$('needInfoText').value.trim();
+  if(!note){toast('請輸入補件說明','err');return;}
+  if(note.length>200){toast('補件說明請在 200 字以內','err');return;}
+  if(!ROLES[S.role].canApproveLeave||!(await verifyActor('canApproveLeave'))) return;
+  const btn=$('needInfoSubmit'); btn.disabled=true;
+  try{
+    const saved=await sbPatch('leave_requests', id, {status:'need_info', review_note:note, review_note_at:new Date().toISOString()});
+    if(!saved||saved.status!=='need_info'){toast('儲存失敗，請重試','err');return;}
+    S.leaveRecords=S.leaveRecords.map(r=>r.id===id?Object.assign({},r,{status:'need_info',reviewNote:note}):r);
+    closeModal('needInfoModal');
+    renderLeaveRecs();
+    const res=await api('POST','/api/leaves/'+id+'/notify-need-info',{},15000);
+    if(res&&res.success) toast('已請員工補件，並用 LINE 通知','ok');
+    else toast('已標記待補件，但 LINE 通知未送出（員工未綁定 LINE 或稍後再試），請直接聯絡員工','warn');
+  }catch(e){
+    console.error('submitNeedInfo 錯誤：', e);
+    toast('儲存失敗，請重試','err');
+  }finally{
+    btn.disabled=false;
+  }
 }
 async function rejectLeave(id){
   if(!ROLES[S.role].canApproveLeave){toast('只有老闆可拒絕','err');return;}
