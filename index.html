@@ -417,13 +417,12 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
   </div>
   <div class="leave-grid" id="leaveGrid"></div>
   <div style="margin:0 14px 12px;padding:12px 14px;background:#fffbe8;border:1px solid #f0e2b0;border-radius:12px;font-size:12px;line-height:1.9;color:#7a6420">
-    <b>📌 公司請假規定</b><br>
-    ・請假 0.5～1 天：需於 1 星期前提出申請<br>
-    ・請假 2～3 天：需於 2 星期前提出申請<br>
-    ・請假 4～10 天：需於 1 個月前提出申請<br>
-    ※ 此規範含國定假日／特休／補休在內（連休以整段計算）<br>
-    ★ 特休以一年度內使用完畢為原則，未休完天數折算薪水（建議休完）<br>
-    ・臨時請假需主管特別核准
+    <b>🏥 病假重要事項</b><br>
+    ・申請病假者，須於就診後 <b>2 個工作天內</b>補齊證明<br>
+    ・<b>1～2 天一般病假：</b>接受<b>看診收據</b>或<b>醫師診斷證明書</b>任一項<br>
+    ・<b>連續 3 天以上病假（或頻繁請假）：</b>須檢附載明休養期間的<b>醫師診斷證明書</b><br>
+    ・<b style="color:var(--red)">僅提供藥袋者不予採認</b><br>
+    ・未依限補齊證明者，<b style="color:var(--red)">改以事假辦理</b>
   </div>
   <div class="banner ok" id="proofBanner" style="margin:0 14px 8px;display:none">📎 此假別需附就醫證明，核准後請盡快補交 HR。</div>
   <div class="f-grp"><label class="f-lbl">開始日期</label><input type="date" class="f-input" id="lvStart" style="margin-bottom:0"/></div>
@@ -448,7 +447,6 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
       <img id="lvPhotoPreview" class="photo-preview"/>
     </div>
   </div>
-  <div id="proofNote" style="display:none;padding:0 14px 8px"><div class="banner buf" id="proofNoteText" style="margin:0">⚠️ 申請病假者，須於就診後 2 個工作天內補附看診收據或醫師診斷證明書；僅提供藥袋者不予採認，未依限補齊證明者改以事假辦理。</div></div>
   <div class="f-grp"><button class="btn-sub green" onclick="submitLeave()">送出申請 →</button></div>
   <div style="padding:0 14px 6px;font-size:12px;font-weight:700;color:var(--ink)">請假紀錄</div>
   <div style="padding:0 14px" id="leaveRecs"><div class="empty">尚無請假紀錄</div></div>
@@ -2369,8 +2367,7 @@ function selectLeave(k){
   S.leaveType=k;renderLeaveGrid();
   const lt=LEAVE_TYPES.find(x=>x.key===k);
   $('proofBanner').style.display=lt?.requireProof?'flex':'none';
-  // 注意事項只在病假顯示（產檢假的證明規定不同）；病假不用「核准後再補」的舊說法
-  $('proofNote').style.display=(k==='sick')?'block':'none';
+  // 病假規定已改放在上方「病假重要事項」卡片；病假不用「核准後再補」的舊說法
   $('proofBanner').style.display=(k==='sick')?'none':(lt?.requireProof?'flex':'none');
   $('lvProofWrap').style.display=lt?.requireProof?'block':'none';
   const proofLabelText={sick:'證明文件照片（病假必附）',checkup:'證明文件照片（媽媽手冊蓋章頁或產檢就診證明，必附）'};
