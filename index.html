@@ -706,6 +706,18 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
   </div>
 </div>
  
+<!-- 補上證明 Modal -->
+<div class="modal-overlay" id="addProofModal">
+  <div class="modal-box">
+    <div class="modal-title">📎 補上證明照片 <button class="modal-close" onclick="closeModal('addProofModal')">✕</button></div>
+    <div id="addProofNote" style="font-size:12px;color:var(--orange);font-weight:700;margin-bottom:8px"></div>
+    <input type="file" accept="image/*" multiple id="addProofInput" onchange="onAddProofFiles(this)" class="f-input"/>
+    <div style="font-size:11px;color:#999;margin-bottom:8px">可一次選多張（最多 5 張）。每張會自動壓縮。</div>
+    <div id="addProofPreview" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
+    <button class="btn-sub green" id="addProofSubmit" onclick="submitAddProof()">送出補件 →</button>
+  </div>
+</div>
+
 <!-- 請求補件 Modal -->
 <div class="modal-overlay" id="needInfoModal">
   <div class="modal-box">
@@ -1058,6 +1070,7 @@ async function loadLeaves(empId) {
           dayPart: r.day_part || 'full',
           customHours: r.custom_hours ? Number(r.custom_hours) : null,
           proofPhoto: r.proof_photo || null,
+          proofExtra: Array.isArray(r.proof_extra) ? r.proof_extra : [],
           reason: r.reason, status: r.status,
           requireProof: r.require_proof,
           empId: r.emp_id,
@@ -2475,6 +2488,8 @@ function renderLeaveRecs(){
       actions=`<div class="lr-actions"><button class="lr-btn approve" onclick="approveLeave(${r.id})">✅ 核准</button><button class="lr-btn reject" onclick="rejectLeave(${r.id})">❌ 拒絕</button></div><div class="lr-actions"><button class="lr-btn" style="background:var(--orange-lt);color:var(--orange)" onclick="requestLeaveInfo(${r.id})">📝 修改補件說明</button>${role.canDeleteLeave?`<button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button>`:''}</div>`;
     else if(r.status==='need_info'&&role.canDeleteLeave)
       actions=`<div class="lr-actions"><button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button></div>`;
+    if(r.status==='need_info'&&(r.empId===u.empId||role.canApproveLeave))
+      actions=`<div class="lr-actions"><button class="lr-btn" style="background:var(--green);color:#fff;font-size:12px;padding:8px" onclick="openAddProof(${r.id})">📎 補上證明照片</button></div>`+actions;
     // 已核准的假單只有老闆能取消；行政主管（canDeleteLeave）只能取消「待核准」的假單
     else if(r.status==='approved'&&S.role==='owner')
       actions=`<div class="lr-actions"><button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button></div>`;
@@ -2485,7 +2500,7 @@ function renderLeaveRecs(){
       <div class="lr-info">
         ${role.canViewAll?`<div style="font-size:10px;color:var(--purple);font-weight:700;margin-bottom:2px">${emp?.name||''}</div>`:''}
         <div class="lr-type">${r.name}</div>
-        <div class="lr-dates">${r.start} ～ ${r.end}${r.dayPart==='am'?'｜上半天':r.dayPart==='pm'?'｜下半天':r.dayPart==='custom'?`｜${r.customHours||''} 小時`:''}${r.reason?' ｜'+r.reason:''}${r.proofPhoto?` ｜<span style="color:var(--green);font-weight:900" onclick="event.stopPropagation();showProof(${typeof r.id==='string'?`'${r.id}'`:r.id})">📎 看證明</span>`:''}</div>
+        <div class="lr-dates">${r.start} ～ ${r.end}${r.dayPart==='am'?'｜上半天':r.dayPart==='pm'?'｜下半天':r.dayPart==='custom'?`｜${r.customHours||''} 小時`:''}${r.reason?' ｜'+r.reason:''}${(r.proofPhoto||(r.proofExtra&&r.proofExtra.length))?` ｜<span style="color:var(--green);font-weight:900" onclick="event.stopPropagation();showProof(${typeof r.id==='string'?`'${r.id}'`:r.id})">📎 看證明${1+(r.proofExtra?r.proofExtra.length:0)>1&&r.proofPhoto?'（'+(1+r.proofExtra.length)+' 張）':(r.proofExtra&&r.proofExtra.length>1?'（'+r.proofExtra.length+' 張）':'')}</span>`:''}</div>
         ${r.requireProof&&r.status==='approved'?`<div class="lr-proof">📎 請補交就醫證明給 HR</div>`:''}
         ${r.status==='need_info'&&r.reviewNote?`<div class="lr-proof" style="color:var(--orange);font-weight:700">📝 待補件：${escHtml(r.reviewNote)}</div>`:''}
         ${r.type==='checkup'&&r.subsidyEligible?`<div class="lr-proof" style="color:var(--gold)">🏛️ 可申請勞保局薪資補助（${r.subsidyHalfDays} 個半天）</div>`:''}
@@ -2560,6 +2575,55 @@ async function submitNeedInfo(){
   }catch(e){
     console.error('submitNeedInfo 錯誤：', e);
     toast('儲存失敗，請重試','err');
+  }finally{
+    btn.disabled=false;
+  }
+}
+let S_addProofId=null, S_addProofPhotos=[];
+function openAddProof(id){
+  const rec=S.leaveRecords.find(r=>r.id===id);
+  if(!rec||rec.status!=='need_info'){toast('此假單目前不需補件','warn');return;}
+  S_addProofId=id; S_addProofPhotos=[];
+  $('addProofNote').textContent=rec.reviewNote?('主管說明：'+rec.reviewNote):'';
+  $('addProofInput').value=''; $('addProofPreview').innerHTML='';
+  openModal('addProofModal');
+}
+function onAddProofFiles(input){
+  const files=Array.from(input.files||[]);
+  const have=((S.leaveRecords.find(r=>r.id===S_addProofId)||{}).proofExtra||[]).length;
+  const room=Math.max(0,5-have-S_addProofPhotos.length);
+  files.slice(0,room).forEach(file=>{
+    const reader=new FileReader();
+    reader.onload=e=>compressImage(e.target.result,url=>{
+      S_addProofPhotos.push(url);
+      const im=document.createElement('img');
+      im.src=url; im.style.cssText='width:72px;height:72px;object-fit:cover;border-radius:8px';
+      $('addProofPreview').appendChild(im);
+    });
+    reader.readAsDataURL(file);
+  });
+  if(files.length>room) toast('最多 5 張，多的已忽略','warn');
+  input.value='';
+}
+async function submitAddProof(){
+  const id=S_addProofId;
+  const rec=S.leaveRecords.find(r=>r.id===id);
+  if(!rec||rec.status!=='need_info'){toast('此假單目前不需補件','warn');return;}
+  if(!S_addProofPhotos.length){toast('請先選擇照片','err');return;}
+  const btn=$('addProofSubmit'); btn.disabled=true;
+  try{
+    const merged=(rec.proofExtra||[]).concat(S_addProofPhotos).slice(0,5);
+    const saved=await sbPatch('leave_requests', id, {proof_extra:merged, status:'pending'});
+    if(!saved||saved.status!=='pending'){toast('送出失敗，請重試','err');return;}
+    S.leaveRecords=S.leaveRecords.map(r=>r.id===id?Object.assign({},r,{proofExtra:merged,status:'pending'}):r);
+    closeModal('addProofModal');
+    renderLeaveRecs();
+    const emp=S.employees.find(e=>e.id===rec.empId);
+    sendLineMsg('📎 補件完成通知\n\n員工：'+(emp?emp.name:rec.empId)+'\n假別：'+rec.name+'\n日期：'+rec.start+(rec.end!==rec.start?' ～ '+rec.end:'')+'\n已補上 '+S_addProofPhotos.length+' 張證明，請至系統審核 👉\nhttps://liff.line.me/2010371976-U8wLomXx');
+    toast('已補件，等待主管審核','ok');
+  }catch(e){
+    console.error('submitAddProof 錯誤：', e);
+    toast('送出失敗，請重試','err');
   }finally{
     btn.disabled=false;
   }
@@ -2656,11 +2720,12 @@ function handleLvPhoto(input){
 }
 function showProof(id){
   const r=S.leaveRecords.find(x=>x.id===id);
-  if(!r||!r.proofPhoto)return;
+  const photos=[r&&r.proofPhoto].concat((r&&r.proofExtra)||[]).filter(Boolean);
+  if(!photos.length)return;
   const ov=document.createElement('div');
-  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:999;display:flex;align-items:center;justify-content:center;padding:18px';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:999;overflow-y:auto;padding:18px;text-align:center';
   ov.onclick=()=>ov.remove();
-  ov.innerHTML=`<img src="${r.proofPhoto}" style="max-width:100%;max-height:92%;border-radius:10px"/>`;
+  ov.innerHTML=photos.map((u,i)=>`<img src="${u}" style="max-width:100%;border-radius:10px;margin-bottom:12px;display:block;margin-left:auto;margin-right:auto"/>`+(photos.length>1?`<div style="color:#fff;font-size:11px;margin-bottom:14px">第 ${i+1} / ${photos.length} 張（點任意處關閉）</div>`:'')).join('');
   document.body.appendChild(ov);
 }
 function handlePhoto(input){
