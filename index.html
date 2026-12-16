@@ -2487,13 +2487,14 @@ function renderLeaveRecs(){
       actions=`<div class="lr-actions"><button class="lr-btn approve" onclick="approveLeave(${r.id})">✅ 核准</button><button class="lr-btn reject" onclick="rejectLeave(${r.id})">❌ 拒絕</button></div><div class="lr-actions"><button class="lr-btn" style="background:var(--orange-lt);color:var(--orange)" onclick="requestLeaveInfo(${r.id})">📝 修改補件說明</button>${role.canDeleteLeave?`<button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button>`:''}</div>`;
     else if(r.status==='need_info'&&role.canDeleteLeave)
       actions=`<div class="lr-actions"><button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button></div>`;
-    if(r.status==='need_info'&&(r.empId===u.empId||role.canApproveLeave))
-      actions=`<div class="lr-actions"><button class="lr-btn" style="background:var(--green);color:#fff;font-size:12px;padding:8px" onclick="openAddProof(${r.id})">📎 補上證明照片</button></div>`+actions;
     // 已核准的假單只有老闆能取消；行政主管（canDeleteLeave）只能取消「待核准」的假單
     else if(r.status==='approved'&&S.role==='owner')
       actions=`<div class="lr-actions"><button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button></div>`;
     else if(r.status==='pending'&&role.canDeleteLeave)
       actions=`<div class="lr-actions"><button class="lr-btn del" onclick="deleteLeave(${r.id})">🗑️ 取消假單</button></div>`;
+    // 待補件：本人或老闆可補上證明照片（放在這裡才不會被上面的判斷鏈覆蓋）
+    if(r.status==='need_info'&&(r.empId===u.empId||role.canApproveLeave))
+      actions=`<div class="lr-actions"><button class="lr-btn" style="background:var(--green);color:#fff;font-size:12px;padding:8px" onclick="openAddProof(${r.id})">📎 補上證明照片</button></div>`+actions;
     return `<div class="leave-rec ${r.status}">
       <div style="font-size:18px">${r.emoji}</div>
       <div class="lr-info">
