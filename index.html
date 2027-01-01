@@ -86,6 +86,10 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
 .btn-clock.busy{opacity:.85!important;cursor:wait}
 .btn-clock.busy .btn-spin{display:inline-block;animation:btnspin .8s linear infinite}
 @keyframes btnspin{to{transform:rotate(360deg)}}
+.wl-chip{display:inline-block;padding:6px 11px;border-radius:14px;border:1.5px solid var(--border);font-size:12px;font-weight:700;margin:0 6px 6px 0;cursor:pointer;background:var(--white);color:var(--ink)}
+.wl-chip.on{border-color:var(--gold);background:var(--mist);color:var(--dark)}
+.wl-row{padding:11px 14px;border-bottom:1px solid var(--border)}
+.wl-tag{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:8px;background:var(--mist);color:var(--ink);margin-right:4px}
 .btn-sub{width:100%;padding:12px;border:none;border-radius:10px;font-size:13px;font-weight:900;cursor:pointer;margin-top:8px}
 .btn-sub.green{background:var(--green);color:var(--white)}.btn-sub.gold{background:var(--gold);color:var(--dark)}
 .btn-sub.purple{background:var(--purple);color:var(--white)}.btn-sub.blue{background:var(--blue);color:var(--white)}
@@ -319,6 +323,26 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
     <div class="stat-card"><div class="stat-lbl">下班打卡</div><div class="stat-val" id="sOut">--:--</div><div class="stat-sub" id="sOutNote"></div></div>
   </div>
  
+  <!-- 工作日誌 -->
+  <div class="section" id="wlSection">
+    <div class="sec-head">📝 工作日誌<span id="wlTodayState" style="font-size:11px;font-weight:700"></span></div>
+    <div class="form-pad">
+      <div id="wlTodayInfo" style="font-size:12px;color:#888;line-height:1.6"></div>
+      <button class="btn-sub gold" id="wlOpenBtn" onclick="openWorklogForm()">填寫今日日誌 →</button>
+    </div>
+    <div id="wlMyList"></div>
+  </div>
+  <div class="section" id="wlAllSection" style="display:none">
+    <div class="sec-head">📋 全員工作日誌<button class="sec-act" id="wlSitesBtn" style="display:none" onclick="openWlSites()">⚙️ 案場清單</button></div>
+    <div style="display:flex;align-items:center;gap:8px;padding:10px 14px 8px">
+      <button onclick="wlShiftDate(-1)" style="border:none;background:var(--mist);border-radius:8px;padding:6px 14px;font-size:16px;cursor:pointer">‹</button>
+      <div id="wlDateLabel" style="flex:1;text-align:center;font-size:13px;font-weight:900;color:var(--ink)"></div>
+      <button onclick="wlShiftDate(1)" style="border:none;background:var(--mist);border-radius:8px;padding:6px 14px;font-size:16px;cursor:pointer">›</button>
+    </div>
+    <div id="wlMissing" style="padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--orange)"></div>
+    <div id="wlAllList"><div class="empty">載入中…</div></div>
+  </div>
+
   <!-- 月緩衝 -->
   <div class="section">
     <div class="sec-head">⏱️ 本月緩衝額度 <span id="bufMonth"></span></div>
@@ -704,6 +728,62 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
   </div>
 </div>
  
+<!-- 工作日誌 Modal -->
+<div class="modal-overlay" id="worklogModal">
+  <div class="modal-box" style="max-height:92vh;overflow-y:auto">
+    <div class="modal-title">📝 工作日誌 <button class="modal-close" onclick="closeModal('worklogModal')">✕</button></div>
+    <label class="f-lbl">日期</label>
+    <input type="date" class="f-input" id="wlDate" onchange="wlOnDateChange()"/>
+    <label class="f-lbl">今天有去工地嗎</label>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <button class="wl-chip" id="wlSiteYes" style="flex:1;text-align:center;margin:0" onclick="wlSetWent(true)">有去工地</button>
+      <button class="wl-chip on" id="wlSiteNo" style="flex:1;text-align:center;margin:0" onclick="wlSetWent(false)">沒有</button>
+    </div>
+    <label class="f-lbl">案場 / 案件（可複選）</label>
+    <div id="wlSiteChips" style="margin-bottom:4px"></div>
+    <input type="text" class="f-input" id="wlSiteOther" maxlength="60" placeholder="清單沒有的案場，可在這裡補填（選填）"/>
+    <label class="f-lbl">今日進度<span class="f-req">*</span></label>
+    <textarea class="f-textarea" id="wlProgress" rows="4" maxlength="3000" placeholder="例：拆除完成，水電配管進行中" style="margin-bottom:8px"></textarea>
+    <label class="f-lbl">今日施作工班 / 廠商</label>
+    <input type="text" class="f-input" id="wlCrews" maxlength="500" placeholder="例：水電－阿志（選填）"/>
+    <label class="f-lbl">遇到的問題 / 待處理</label>
+    <textarea class="f-textarea" id="wlIssues" rows="2" maxlength="2000" placeholder="沒有可不填" style="margin-bottom:8px"></textarea>
+    <label class="f-lbl">明天預計進度</label>
+    <input type="text" class="f-input" id="wlTomorrow" maxlength="1000" placeholder="選填"/>
+    <div id="wlPhotoWrap" style="display:none">
+      <label class="f-lbl">照片（最多 3 張，會自動壓縮）</label>
+      <input type="file" accept="image/*" multiple class="f-input" id="wlPhotoInput" onchange="wlOnPhotos(this)"/>
+      <div id="wlPhotoNote" style="font-size:11px;color:#999;margin-bottom:6px"></div>
+      <div id="wlPhotoPreview" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px"></div>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 4px;cursor:pointer">
+      <input type="checkbox" id="wlNeedDecision" style="width:18px;height:18px"/> 有事情需要老闆或總監決定
+    </label>
+    <button class="btn-sub gold" id="wlSubmit" onclick="submitWorklog()">送出日誌 →</button>
+  </div>
+</div>
+
+<!-- 日誌照片 Modal -->
+<div class="modal-overlay" id="wlPhotosModal">
+  <div class="modal-box">
+    <div class="modal-title">📷 日誌照片 <button class="modal-close" onclick="closeModal('wlPhotosModal')">✕</button></div>
+    <div id="wlPhotosGrid" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+  </div>
+</div>
+
+<!-- 案場清單 Modal -->
+<div class="modal-overlay" id="wlSitesModal">
+  <div class="modal-box" style="max-height:85vh;overflow-y:auto">
+    <div class="modal-title">⚙️ 日誌案場清單 <button class="modal-close" onclick="closeModal('wlSitesModal')">✕</button></div>
+    <div style="display:flex;gap:6px;margin-bottom:10px">
+      <input type="text" class="f-input" id="wlNewSite" maxlength="60" placeholder="新增案場名稱" style="margin-bottom:0"/>
+      <button class="btn-sub blue" style="width:auto;margin-top:0;padding:0 16px" onclick="addWlSite()">新增</button>
+    </div>
+    <div id="wlSitesList"></div>
+    <div style="font-size:11px;color:#999;margin-top:8px">停用的案場不會出現在員工的選單，舊日誌不受影響。</div>
+  </div>
+</div>
+
 <!-- 補上證明 Modal -->
 <div class="modal-overlay" id="addProofModal">
   <div class="modal-box">
@@ -908,6 +988,7 @@ async function loadEmployees() {
         systemRole: e.system_role || 'staff',
         employeeType: e.employee_type || 'full_time',
         remotePunch: e.remote_punch || false,
+        worklogPhoto: !!e.worklog_photo_enabled,
         prenatalEnabled: !!e.prenatal_enabled,
         prenatalUsed: e.prenatal_used || 0,
         openingAnnualUsed: Number(e.opening_annual_used) || 0,     // 期初（NUEiP 時代）已用特休 h
@@ -1284,6 +1365,7 @@ function reloadRoleScopedData(){
   try{ renderMakeupList(); renderExpensePage(); renderOvertimePage(); }catch(e){}
   if(!role.canViewAll && !u.empId) return; // 未綁定：不載入任何資料
   loadMakeups();
+  initWorklog();
   loadExpenses(role.canViewAll ? null : u.empId);
   loadOvertimes().then(()=>{ try{renderOvertimePage();renderLeaveGrid();}catch(e){} });
 }
@@ -1756,6 +1838,7 @@ async function doClockAction(type){
       if(saved){ S.allCheckins=S.allCheckins||[]; S.allCheckins.unshift({empId:saved.emp_id,type:saved.type,checked_at:saved.checked_at,lat:saved.lat,lng:saved.lng,officeId:saved.office_id}); renderMyAttendance(); }
     });
     toast(`下班打卡 ${ts}（${sh.name}）`,'ok');
+    setTimeout(promptWorklogAfterOut,900);
   }
   restoreClockBtnHtml(activeBtn); // 流程結束，還原按鈕文字
   renderBuffer();renderSalaryPage();
@@ -2905,7 +2988,7 @@ function renderEmpList(){
         <div class="emp-role">${e.role}</div>
         <div class="emp-hire">到職：${e.hireDate}｜${empBalStr(e)}｜${e.lineId?'🟢 LINE已綁定':'⚪ LINE未綁定'}</div>
         <div class="emp-btns">
-          ${role.canAddEmp?`<button class="emp-btn" style="background:var(--mist);color:var(--ink)" onclick="bindLineId('${e.id}')">🔗 ${e.lineId?'重新綁定':'綁定LINE'}</button><button class="emp-btn" style="background:${e.remotePunch?'var(--green-lt)':'var(--mist)'};color:var(--ink)" onclick="toggleRemote('${e.id}')">🛰️ 外勤${e.remotePunch?'：開':'：關'}</button><button class="emp-btn" style="background:${e.prenatalEnabled?'var(--green-lt)':'var(--mist)'};color:var(--ink)" onclick="togglePrenatal('${e.id}')">🤰 產檢假${e.prenatalEnabled?'：開':'：關'}</button>`:''}
+          ${role.canAddEmp?`<button class="emp-btn" style="background:var(--mist);color:var(--ink)" onclick="bindLineId('${e.id}')">🔗 ${e.lineId?'重新綁定':'綁定LINE'}</button><button class="emp-btn" style="background:${e.remotePunch?'var(--green-lt)':'var(--mist)'};color:var(--ink)" onclick="toggleRemote('${e.id}')">🛰️ 外勤${e.remotePunch?'：開':'：關'}</button><button class="emp-btn" style="background:${e.prenatalEnabled?'var(--green-lt)':'var(--mist)'};color:var(--ink)" onclick="togglePrenatal('${e.id}')">🤰 產檢假${e.prenatalEnabled?'：開':'：關'}</button><button class="emp-btn" style="background:${e.worklogPhoto?'var(--green-lt)':'var(--mist)'};color:var(--ink)" onclick="toggleWlPhoto('${e.id}')">📷 日誌照片${e.worklogPhoto?'：開':'：關'}</button>`:''}
           ${role.canEditSalary?`<button class="emp-btn salary" onclick="openSalaryModal('${e.id}')">💰 薪資設定</button>`:''}
           ${role.canDisableEmp&&e.status==='active'?`<button class="emp-btn disable" onclick="disableEmp('${e.id}')">停用</button>`:''}
           ${role.canDisableEmp&&e.status!=='active'?`<button class="emp-btn enable" onclick="enableEmp('${e.id}')">啟用</button>`:''}
@@ -3700,6 +3783,244 @@ function closeModal(id){$(id).classList.remove('show');}
 function openLightbox(url){if(!url){toast('此筆無附照片','warn');return;}$('lbImg').src=url;$('lightbox').classList.add('show');}
 function closeLightbox(){$('lightbox').classList.remove('show');}
  
+/* ════════════════════════════════════════
+   工作日誌
+════════════════════════════════════════ */
+const WL={sites:[],mine:[],all:[],missing:[],date:null,went:false,photos:null,selSites:[],loaded:false};
+function wlEsc(v){return String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function wlWeekday(ds){return '日一二三四五六'[new Date(ds+'T00:00:00+08:00').getDay()];}
+function wlShortDate(ds){return String(ds).slice(5).replace('-','/')+'（'+wlWeekday(String(ds).slice(0,10))+'）';}
+function wlMyEmp(){const u=S.users[S.role];return u&&u.empId?S.employees.find(e=>e.id===u.empId):null;}
+
+async function initWorklog(){
+  WL.date=WL.date||today();
+  await loadWlSites();
+  await loadMyWorklogs();
+  if(ROLES[S.role].canViewAll) loadAllWorklogs();
+  else $('wlAllSection').style.display='none';
+}
+async function loadWlSites(){
+  const d=await api('GET','/api/worklog-sites');
+  if(Array.isArray(d)) WL.sites=d;
+}
+async function loadMyWorklogs(){
+  const u=S.users[S.role];
+  if(!u||!u.empId){WL.mine=[];renderWorklogCard();return;}
+  const d=await api('GET','/api/worklogs?emp_id='+encodeURIComponent(u.empId));
+  WL.mine=Array.isArray(d)?d:[];
+  WL.loaded=true;
+  renderWorklogCard();
+}
+function wlRowHtml(l,showName){
+  const sites=(l.site_names||[]).map(n=>`<span class="wl-tag">${wlEsc(n)}</span>`).join('');
+  return `<div class="wl-row">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+      <div style="font-size:13px;font-weight:700">${showName?wlEsc(l.emp_name)+'　':''}${showName?'':wlShortDate(l.date)}</div>
+      <div>${l.need_decision?'<span class="wl-tag" style="background:#fde2e2;color:var(--red)">需決定</span>':''}${l.photo_count>0?`<span class="wl-tag" style="cursor:pointer" onclick="showWlPhotos(${l.id})">📷 ${l.photo_count} 張</span>`:''}</div>
+    </div>
+    ${sites?`<div style="margin-bottom:4px">${sites}</div>`:''}
+    <div style="font-size:12px;color:#444;line-height:1.6;white-space:pre-wrap">${wlEsc(l.progress)}</div>
+    ${l.crews?`<div style="font-size:11px;color:#777;margin-top:3px">工班：${wlEsc(l.crews)}</div>`:''}
+    ${l.issues?`<div style="font-size:11px;color:var(--orange);margin-top:3px">待處理：${wlEsc(l.issues)}</div>`:''}
+    ${l.tomorrow?`<div style="font-size:11px;color:#777;margin-top:3px">明天：${wlEsc(l.tomorrow)}</div>`:''}
+  </div>`;
+}
+function renderWorklogCard(){
+  const t=today();
+  const todayLog=WL.mine.find(l=>String(l.date).slice(0,10)===t);
+  $('wlTodayState').innerHTML=todayLog?'<span style="color:var(--green)">✅ 今日已填</span>':'<span style="color:var(--orange)">今日未填</span>';
+  $('wlTodayInfo').textContent=todayLog?'今天的日誌已送出，需要補充可以再修改。':'下班前請填寫今天的工作內容與進度，約 1～2 分鐘。';
+  $('wlOpenBtn').textContent=todayLog?'修改今日日誌 →':'填寫今日日誌 →';
+  const recent=WL.mine.slice(0,7);
+  $('wlMyList').innerHTML=recent.length?recent.map(l=>wlRowHtml(l,false)).join(''):'<div class="empty">尚無日誌</div>';
+}
+function promptWorklogAfterOut(){
+  const emp=S.users[S.role];
+  if(!emp||!emp.empId||!WL.loaded) return;
+  if(WL.mine.some(l=>String(l.date).slice(0,10)===today())) return;
+  toast('📝 下班前請填今日工作日誌','warn');
+  openWorklogForm();
+}
+
+/* 表單 */
+function wlSetWent(v){
+  WL.went=!!v;
+  $('wlSiteYes').classList.toggle('on',WL.went);
+  $('wlSiteNo').classList.toggle('on',!WL.went);
+}
+function wlRenderChips(){
+  $('wlSiteChips').innerHTML=WL.sites.map(s=>`<span class="wl-chip ${WL.selSites.includes(s.name)?'on':''}" onclick="wlToggleSite(this.dataset.n)" data-n="${wlEsc(s.name)}">${wlEsc(s.name)}</span>`).join('')||'<span style="font-size:12px;color:#999">尚無案場清單，可用下方欄位填寫</span>';
+}
+function wlToggleSite(n){
+  const i=WL.selSites.indexOf(n);
+  if(i>=0)WL.selSites.splice(i,1);else WL.selSites.push(n);
+  wlRenderChips();
+}
+function wlFillForm(date){
+  const l=WL.mine.find(x=>String(x.date).slice(0,10)===date);
+  WL.photos=null;
+  $('wlPhotoPreview').innerHTML='';$('wlPhotoInput').value='';
+  if(l){
+    wlSetWent(l.went_site);
+    const known=WL.sites.map(s=>s.name);
+    WL.selSites=(l.site_names||[]).filter(n=>known.includes(n));
+    $('wlSiteOther').value=(l.site_names||[]).filter(n=>!known.includes(n)).join('、');
+    $('wlProgress').value=l.progress||'';$('wlCrews').value=l.crews||'';
+    $('wlIssues').value=l.issues||'';$('wlTomorrow').value=l.tomorrow||'';
+    $('wlNeedDecision').checked=!!l.need_decision;
+    $('wlPhotoNote').textContent=l.photo_count>0?`目前已有 ${l.photo_count} 張照片；不重新選照片就保留原本的。`:'';
+  }else{
+    wlSetWent(false);WL.selSites=[];$('wlSiteOther').value='';
+    ['wlProgress','wlCrews','wlIssues','wlTomorrow'].forEach(id=>$(id).value='');
+    $('wlNeedDecision').checked=false;$('wlPhotoNote').textContent='';
+  }
+  wlRenderChips();
+}
+function wlOnDateChange(){ const d=$('wlDate').value; if(d) wlFillForm(d); }
+async function openWorklogForm(){
+  const u=S.users[S.role];
+  if(!u||!u.empId){toast('身份識別失敗，請重新開啟系統','err');return;}
+  if(!WL.sites.length) await loadWlSites();
+  const emp=wlMyEmp();
+  $('wlPhotoWrap').style.display=(emp&&emp.worklogPhoto)?'block':'none';
+  $('wlDate').value=today();
+  $('wlDate').max=today();
+  wlFillForm(today());
+  openModal('worklogModal');
+}
+function wlCompress(dataUrl,cb){
+  const img=new Image();
+  img.onload=()=>{
+    const MAX=900;let w=img.width,h=img.height;
+    if(w>MAX||h>MAX){const r=Math.min(MAX/w,MAX/h);w=Math.round(w*r);h=Math.round(h*r);}
+    const c=document.createElement('canvas');c.width=w;c.height=h;
+    c.getContext('2d').drawImage(img,0,0,w,h);
+    cb(c.toDataURL('image/jpeg',0.6));
+  };
+  img.onerror=()=>cb(null);
+  img.src=dataUrl;
+}
+function wlOnPhotos(input){
+  const files=Array.from(input.files||[]).slice(0,3);
+  if((input.files||[]).length>3) toast('最多 3 張，只取前 3 張','warn');
+  WL.photos=[];$('wlPhotoPreview').innerHTML='';
+  files.forEach(f=>{
+    const r=new FileReader();
+    r.onload=e=>wlCompress(e.target.result,url=>{
+      if(!url) return;
+      WL.photos.push(url);
+      const im=document.createElement('img');
+      im.src=url;im.style.cssText='width:64px;height:64px;object-fit:cover;border-radius:8px';
+      $('wlPhotoPreview').appendChild(im);
+    });
+    r.readAsDataURL(f);
+  });
+}
+let wlSubmitting=false;
+async function submitWorklog(){
+  if(wlSubmitting) return;
+  const u=S.users[S.role];
+  if(!u||!u.empId){toast('身份識別失敗，請重新開啟系統','err');return;}
+  const date=$('wlDate').value, progress=$('wlProgress').value.trim();
+  if(!date){toast('請選日期','err');return;}
+  if(!progress){toast('請填今日進度','err');return;}
+  const other=$('wlSiteOther').value.split(/[、,，]/).map(x=>x.trim()).filter(Boolean);
+  const body={
+    emp_id:u.empId, date, went_site:WL.went,
+    site_names:WL.selSites.concat(other),
+    progress, crews:$('wlCrews').value.trim(), issues:$('wlIssues').value.trim(),
+    tomorrow:$('wlTomorrow').value.trim(), need_decision:$('wlNeedDecision').checked
+  };
+  if(WL.photos && WL.photos.length) body.photos=WL.photos;
+  wlSubmitting=true;$('wlSubmit').textContent='送出中…';
+  let saved=null;
+  try{ saved=await api('POST','/api/worklogs',body,60000); }
+  finally{ wlSubmitting=false;$('wlSubmit').textContent='送出日誌 →'; }
+  if(saved&&saved.timeout){toast('⏳ 伺服器回應較慢，請稍後到日誌清單確認有沒有送出，確認沒有再重送','warn');return;}
+  if(!saved||!saved.id){toast('❌ 日誌沒有送出成功：'+((saved&&saved.error)||'請稍後再試')+'（內容已保留）','err');return;}
+  closeModal('worklogModal');
+  toast('✅ 日誌已送出','ok');
+  await loadMyWorklogs();
+  if(ROLES[S.role].canViewAll) loadAllWorklogs();
+}
+
+/* 全員檢視（老闆／行政／會計） */
+function wlShiftDate(n){
+  const d=new Date(WL.date+'T00:00:00+08:00');d.setDate(d.getDate()+n);
+  const ds=tDateStr(d.getTime());
+  if(ds>today()) return;
+  WL.date=ds;loadAllWorklogs();
+}
+async function loadAllWorklogs(){
+  const role=ROLES[S.role];
+  if(!role.canViewAll) return;
+  WL.date=WL.date||today();
+  $('wlAllSection').style.display='block';
+  $('wlSitesBtn').style.display=role.canApproveMakeup?'inline':'none';
+  $('wlDateLabel').textContent=WL.date+'（'+wlWeekday(WL.date)+'）';
+  const want=WL.date;
+  const [list,miss]=await Promise.all([
+    api('GET','/api/worklogs?date='+want),
+    api('GET','/api/worklogs/missing?date='+want)
+  ]);
+  if(want!==WL.date) return;
+  WL.all=Array.isArray(list)?list:[];
+  WL.missing=Array.isArray(miss)?miss:[];
+  $('wlMissing').textContent=WL.missing.length?`未填（${WL.missing.length} 人）：`+WL.missing.map(m=>m.name).join('、'):'✅ 應填的人都填了';
+  $('wlMissing').style.color=WL.missing.length?'var(--orange)':'var(--green)';
+  $('wlAllList').innerHTML=WL.all.length?WL.all.map(l=>wlRowHtml(l,true)).join(''):'<div class="empty">這天沒有日誌</div>';
+}
+async function showWlPhotos(id){
+  $('wlPhotosGrid').innerHTML='<div class="empty">載入中…</div>';
+  openModal('wlPhotosModal');
+  const d=await api('GET','/api/worklogs/'+id+'/photos');
+  if(!Array.isArray(d)||!d.length){$('wlPhotosGrid').innerHTML='<div class="empty">沒有照片</div>';return;}
+  WL.viewPhotos=d;
+  $('wlPhotosGrid').innerHTML=d.map((u,i)=>`<img src="${wlEsc(u)}" style="width:calc(50% - 4px);border-radius:10px;cursor:pointer" onclick="openLightbox(WL.viewPhotos[${i}])"/>`).join('');
+}
+
+/* 案場清單管理 */
+function renderWlSites(){
+  $('wlSitesList').innerHTML=WL.sitesAll&&WL.sitesAll.length?WL.sitesAll.map(s=>`
+    <div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)">
+      <div style="flex:1;font-size:13px;${s.active?'':'color:#bbb;text-decoration:line-through'}">${wlEsc(s.name)}</div>
+      <button class="emp-btn" style="background:var(--mist);color:var(--ink)" onclick="toggleWlSite(${s.id},${s.active?'false':'true'})">${s.active?'停用':'啟用'}</button>
+    </div>`).join(''):'<div class="empty">尚無案場</div>';
+}
+async function openWlSites(){
+  openModal('wlSitesModal');
+  const d=await api('GET','/api/worklog-sites?all=1');
+  WL.sitesAll=Array.isArray(d)?d:[];
+  renderWlSites();
+}
+async function addWlSite(){
+  if(!(await verifyActor('canApproveMakeup'))) return;
+  const name=$('wlNewSite').value.trim();
+  if(!name){toast('請填案場名稱','err');return;}
+  const r=await api('POST','/api/worklog-sites',{name});
+  if(!r||!r.id){toast((r&&r.error)||'新增失敗','err');return;}
+  $('wlNewSite').value='';
+  await openWlSites();await loadWlSites();
+  toast('✅ 已新增案場','ok');
+}
+async function toggleWlSite(id,active){
+  if(!(await verifyActor('canApproveMakeup'))) return;
+  const r=await api('PATCH','/api/worklog-sites/'+id,{active});
+  if(!r||!r.id){toast('更新失敗','err');return;}
+  await openWlSites();await loadWlSites();
+}
+async function toggleWlPhoto(id){
+  if(!ROLES[S.role].canAddEmp){toast('無權限','err');return;}
+  const emp=S.employees.find(x=>x.id===id); if(!emp)return;
+  const nv=!emp.worklogPhoto;
+  const saved=await updateEmployee(id,{worklog_photo_enabled:nv});
+  if(saved){
+    S.employees=S.employees.map(x=>x.id===id?Object.assign({},x,{worklogPhoto:nv}):x);
+    renderEmpList();
+    toast(nv?`📷 已開放「${emp.name}」日誌上傳照片`:`已關閉「${emp.name}」日誌上傳照片`,'ok');
+  } else toast('儲存失敗，請重試','err');
+}
+
 /* ════════════════════════════════════════
    加班申請
 ════════════════════════════════════════ */
