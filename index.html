@@ -321,7 +321,7 @@ header::after{content:'';position:absolute;bottom:-1px;left:0;right:0;height:20p
  
   <!-- 月緩衝 -->
   <div class="section">
-    <div class="sec-head">⏱️ 本月緩衝額度 <span id="bufMonth"></span></div>
+    <div class="sec-head"><span id="bufTitle">⏱️ 本月緩衝額度</span> <span id="bufMonth"></span></div>
     <div class="buf-wrap">
       <div class="buf-top"><span class="buf-lbl">剩餘</span><span class="buf-remain" id="bufRemain" style="color:var(--green)">30 分</span></div>
       <div class="buf-track"><div class="buf-fill" id="bufFill" style="width:100%;background:var(--green)"></div></div>
@@ -1389,7 +1389,10 @@ function renderShiftCard(ds){
    規則：
    ① 09:00前 → 準時，下班固定18:00
    ② 09:01–09:30 → 彈性，不算遲到不扣緩衝
-   ③ 09:31+ → 遲到＝打卡−09:30，先扣月緩衝，超出部分NT$3/分
+   ③ 09:31+ → 遲到＝打卡−09:30
+      2026 年（含）以前：先扣月緩衝 30 分，超出部分 NT$3/分
+      2027/1/1 起：取消月緩衝與每分鐘扣款，改扣全勤（全勤 NT$2,000；當月累計遲到
+        1～30 分扣 500、31～60 分扣 1000、61 分以上扣 2000）
    員工看到：遲到X分、超出X分（不看金額）
    行政/會計/老闆看到：全部含金額
 ════════════════════════════════════════ */
@@ -1405,6 +1408,14 @@ function isNonWorkday(ds){
   const wd=new Date(Date.UTC(+ds.slice(0,4),+ds.slice(5,7)-1,+ds.slice(8,10))).getUTCDay();
   return wd===0 || wd===6 || !!holidayOf(ds);
 }
+const RULES_2027_FROM='2027-01';
+const FULL_ATT_BASE=2000;
+function isRules2027(ymOrDate){ return String(ymOrDate).slice(0,7)>=RULES_2027_FROM; }
+function fullAttDeduct(mins){ return mins<=0?0:mins<=30?500:mins<=60?1000:2000; }
+function fullAttTierText(mins){
+  const d=fullAttDeduct(mins);
+  return d===0?`全勤 NT$${FULL_ATT_BASE.toLocaleString()}`:`全勤扣 NT$${d.toLocaleString()}，本月全勤 NT$${(FULL_ATT_BASE-d).toLocaleString()}`;
+}
 function calcLate(t,sh){
   const nowM=t.getHours()*60+t.getMinutes();
   const startM=sh.startH*60+(sh.startM||0);
@@ -1418,6 +1429,7 @@ function calcLate(t,sh){
   if(adjM<=startM)return{status:'ontime',lateMins:0,flexMins:0,usedBuf:0,overMins:0,penalty:0,minOut:stdOut};
   if(adjM<=flexEnd)return{status:'flex',lateMins:0,flexMins:adjM-startM,usedBuf:0,overMins:0,penalty:0,minOut};
   const lateMins=adjM-flexEnd;
+  if(isRules2027(today())) return{status:'late',lateMins,flexMins:0,usedBuf:0,overMins:lateMins,penalty:0,minOut}; // 2027 起：無緩衝、無每分鐘扣款
   const bufLeft=S.buf.totalMins-S.buf.usedMins;
   const usedBuf=Math.min(bufLeft,lateMins);
   const overMins=lateMins-usedBuf;
@@ -1453,6 +1465,11 @@ function updateBannerLive(n){
   else{
     // 尚未打卡，這裡只是「現在這一刻」的預告數字，不是已經記錄的遲到，文字要標明是預告避免誤會
     const late=adjM-flexEnd;const over=Math.max(0,late-remain);
+    if(isRules2027(today())){
+      const total=S.buf.usedMins+late;
+      b.className='banner over';b.textContent=`🔴 目前打卡將遲到 ${late} 分｜本月累計 ${total} 分｜${fullAttTierText(total)}`;
+      return;
+    }
     if(over===0){b.className='banner buf';b.textContent=`🟡 目前打卡將遲到 ${late} 分（從${pad(Math.floor(flexEnd/60)%24)}:${pad(flexEnd%60)}算）｜月緩衝剩 ${remain-late} 分`;}
     else{b.className='banner over';b.textContent=`🔴 目前打卡將遲到 ${late} 分｜緩衝已耗盡，將超出 ${over} 分`;}
   }
@@ -1468,6 +1485,7 @@ function updateBannerFromActualClockIn(inTimeStr){
   const remain=S.buf.totalMins-S.buf.usedMins;
   if(c.status==='ontime'){bn.className='banner ok';bn.textContent=`✅ 準時上班（${inTimeStr}）！下班 ${c.minOut}`;}
   else if(c.status==='flex'){bn.className=sh.key==='night'?'banner night':'banner flex';bn.textContent=`✅ 彈性時段到班（${inTimeStr}）｜下班順延至 ${c.minOut}`;}
+  else if(isRules2027(today())){bn.className='banner over';bn.textContent=`🔴 ${inTimeStr} 到班，遲到 ${c.lateMins} 分｜本月累計 ${S.buf.usedMins} 分｜${fullAttTierText(S.buf.usedMins)}｜下班 ${c.minOut}`;}
   else if(c.overMins===0){bn.className='banner buf';bn.textContent=`🟡 ${inTimeStr} 到班，遲到 ${c.lateMins} 分，月緩衝扣除，剩 ${remain} 分｜下班 ${c.minOut}`;}
   else{bn.className='banner over';bn.textContent=`🔴 ${inTimeStr} 到班，遲到 ${c.lateMins} 分，超出 ${c.overMins} 分｜下班 ${c.minOut}`;}
 }
@@ -1681,16 +1699,23 @@ async function syncMonthlyBuffer(){
       if(!days[ds] || ts < days[ds]) days[ds] = ts;
     });
     const GRACE = '09:30';
-    let totalLateMins = 0;
+    let totalLateMins = 0; const lateRows = [];
     Object.entries(days).forEach(([ds,t])=>{
       if(isNonWorkday(ds)) return; // 週末／國定假日／停班日的打卡不計遲到
       if(isPrenatalExemptDay(u.empId, ds)) return; // 產檢假半天不計入遲到緩衝
       if(t > GRACE){
         const gp=[9,30], tp=t.split(':').map(Number);
-        totalLateMins += (tp[0]*60+tp[1]) - (gp[0]*60+gp[1]);
+        const lm=(tp[0]*60+tp[1]) - (gp[0]*60+gp[1]);
+        totalLateMins += lm; lateRows.push({date:ds,shift:'',lateMins:lm,overMins:0,penalty:0});
       }
     });
-    S.buf.usedMins = Math.min(S.buf.totalMins, totalLateMins);
+    if(isRules2027(ym)){
+      // 2027 起：沒有緩衝上限，累計分鐘數直接決定全勤扣款級距
+      S.buf.usedMins = totalLateMins;
+      S.buf.deductions = lateRows.sort((a,b)=>a.date.localeCompare(b.date));
+    } else {
+      S.buf.usedMins = Math.min(S.buf.totalMins, totalLateMins);
+    }
     if($('bufDetail')) renderBuffer();
   }catch(e){ console.error('syncMonthlyBuffer 錯誤：', e); }
 }
@@ -1729,14 +1754,19 @@ async function doClockAction(type){
       ? calcLate(new Date(now.getFullYear(),now.getMonth(),now.getDate(),sh.startH,sh.startM||0),sh)
       : calcLate(now,sh);
     S.clockedIn=true;S.inTime=ts;S.inDate=today();
+    if(isRules2027(today())){
+      if(c.lateMins>0){ S.buf.usedMins+=c.lateMins; S.buf.deductions.push({date:S.inDate,shift:sh.name,lateMins:c.lateMins,overMins:0,penalty:0}); }
+    } else {
     if(c.usedBuf>0)S.buf.usedMins+=c.usedBuf;
     if(c.overMins>0)S.buf.deductions.push({date:S.inDate,shift:sh.name,lateMins:c.lateMins,usedBuf:c.usedBuf,overMins:c.overMins,penalty:c.penalty});
+    }
     const remain=S.buf.totalMins-S.buf.usedMins;
     $('sIn').textContent=ts;$('sIn').className='stat-val '+(c.overMins>0?'bad':c.lateMins>0?'warn':'ok');
     $('sInNote').textContent=c.status==='ontime'?'準時 ✓':c.status==='flex'?`彈性 ${c.flexMins}分 ✓`:`遲到 ${c.lateMins}分`;
     const bn=$('lateBanner');
     if(c.status==='ontime'){bn.className='banner ok';bn.textContent=`✅ 準時上班！下班 ${c.minOut}`;}
     else if(c.status==='flex'){bn.className=sh.key==='night'?'banner night':'banner flex';bn.textContent=`✅ 彈性時段到班｜下班順延至 ${c.minOut}`;}
+    else if(isRules2027(today())){bn.className='banner over';bn.textContent=`🔴 遲到 ${c.lateMins} 分｜本月累計 ${S.buf.usedMins} 分｜${fullAttTierText(S.buf.usedMins)}｜下班 ${c.minOut}`;}
     else if(c.overMins===0){bn.className='banner buf';bn.textContent=`🟡 遲到 ${c.lateMins} 分，月緩衝扣除，剩 ${remain} 分｜下班 ${c.minOut}`;}
     else{bn.className='banner over';bn.textContent=`🔴 遲到 ${c.lateMins} 分，超出 ${c.overMins} 分｜下班 ${c.minOut}`;}
     addLog('in','上班打卡',near?.o.name||'遠端',ts,c,sh);
@@ -1746,6 +1776,7 @@ async function doClockAction(type){
     const canSeeMoney=ROLES[S.role].canViewSalary;
     const msg=c.status==='ontime'?`✅ 準時上班 ${ts}`:
       c.status==='flex'?`✅ 彈性時段 ${ts}，下班 ${c.minOut}`:
+      isRules2027(today())&&c.lateMins>0?`⚠️ 遲到 ${c.lateMins}分，本月累計 ${S.buf.usedMins}分`:
       c.overMins>0?(canSeeMoney?`⚠️ 遲到 ${c.lateMins}分，超出 ${c.overMins}分`:`⚠️ 遲到 ${c.lateMins}分，超出 ${c.overMins}分`):
       `🟡 遲到 ${c.lateMins}分，月緩衝剩 ${remain}分`;
     toast(msg,c.overMins>0?'warn':'ok');
@@ -1766,7 +1797,25 @@ async function doClockAction(type){
 /* ════════════════════════════════════════
    月緩衝（員工看遲到分鐘，不看金額）
 ════════════════════════════════════════ */
+function renderBufferV2027(){
+  const used=S.buf.usedMins, ded=fullAttDeduct(used);
+  $('bufTitle').textContent='⏱️ 本月遲到與全勤';
+  $('bufMonth').textContent=`${new Date().getMonth()+1}月`;
+  $('bufRemain').textContent=`累計遲到 ${used}分`;
+  const col=ded===0?'var(--green)':ded<=500?'var(--orange)':'var(--red)';
+  $('bufRemain').style.color=col;
+  $('bufFill').style.width=Math.min(100,used/60*100)+'%';$('bufFill').style.background=col;
+  $('bufDetail').textContent=used===0?`本月尚未遲到｜全勤 NT$${FULL_ATT_BASE.toLocaleString()}（09:30 後到班才算遲到）`:`${fullAttTierText(used)}（1～30 分扣 500｜31～60 分扣 1000｜61 分以上扣 2000）`;
+  const wr=$('deductWrap');
+  if(!S.buf.deductions.length){wr.style.display='none';return;}
+  wr.style.display='block';
+  $('deductRows').innerHTML=S.buf.deductions.map(r=>
+    `<div class="deduct-row"><span>${r.date}${r.shift?'・'+r.shift:''}・遲到 ${r.lateMins} 分</span></div>`).join('');
+  $('deductTotal').style.display='none';
+}
 function renderBuffer(){
+  if(isRules2027(today())) return renderBufferV2027();
+  $('bufTitle').textContent='⏱️ 本月緩衝額度';
   const canSeeMoney=ROLES[S.role].canViewSalary;
   const remain=S.buf.totalMins-S.buf.usedMins;
   const pct=Math.max(0,remain/S.buf.totalMins*100);
@@ -1805,6 +1854,7 @@ function addLog(type,action,loc,time,c,sh){
     if(l.type==='in'&&l.c){
       if(l.c.status==='ontime')badge=`<span class="badge ok">準時 ✓</span>`;
       else if(l.c.status==='flex')badge=`<span class="badge flex">彈性時段 ✓</span>`;
+      else if(isRules2027(today()))badge=`<span class="badge bad">遲到 ${l.c.lateMins}分</span>`;
       else if(l.c.overMins===0)badge=`<span class="badge buf">遲到 ${l.c.lateMins}分，月緩衝扣除</span>`;
       else badge=`<span class="badge bad">遲到 ${l.c.lateMins}分，超出 ${l.c.overMins}分</span>`;
     }
@@ -3059,7 +3109,11 @@ function calcMonthlyStats(empId, year, month){
       totalLateMins+=late; lateDays.push({date:d,in:v.in,late});
     }
   });
-  const overMins=Math.max(0,totalLateMins-30); const penalty=overMins*3;
+  // 2027/1 起：取消月緩衝與每分鐘 NT$3，改扣全勤（penalty＝當月全勤扣款金額）
+  const v27=isRules2027(ym);
+  const overMins=v27?0:Math.max(0,totalLateMins-30);
+  const penalty=v27?fullAttDeduct(totalLateMins):overMins*3;
+  const fullAttBase=v27?FULL_ATT_BASE:0;
   let totalWorkMins=0;
   Object.values(days).forEach(function(v){
     if(v.in&&v.out){
@@ -3076,7 +3130,7 @@ function calcMonthlyStats(empId, year, month){
     if(!locations[d]) locations[d]=[];
     locations[d].push({type:l.type,time:t,lat:l.lat,lng:l.lng,officeId:l.officeId});
   });
-  return {days,lateDays,totalLateMins,overMins,penalty,totalWorkMins,leaves,expAmt,locations};
+  return {days,lateDays,totalLateMins,overMins,penalty,v27,fullAttBase,totalWorkMins,leaves,expAmt,locations};
 }
  
 // 全勤名單：整月上班一次都沒晚過（分 9:00 / 9:30 兩個門檻），且當月沒有病假或事假
@@ -3183,7 +3237,7 @@ function onCkEmpChange(){
    月緩衝 30 分、超出每分鐘 NT$3），數字與薪資頁一致；這裡的扣款僅供參考，實際以薪資頁為準。
    資料來源：checkins（S.allCheckins）、leave_requests（S.leaveRecords）、國定假日常數／holidays 表（holidayOf）
 ════════════════════════════════════════ */
-const MS_HEADERS=['姓名（職稱）','應出勤天數','實際出勤天數','缺卡天數','總遲到分鐘','本月緩衝已用分鐘','超出緩衝分鐘','預估遲到扣款（NT$，僅供參考）'];
+const MS_HEADERS=['姓名（職稱）','應出勤天數','實際出勤天數','缺卡天數','總遲到分鐘','本月緩衝已用分鐘','超出緩衝分鐘','預估遲到／全勤扣款（NT$，僅供參考）'];
 let _msLeaveLoading=false;
 function msFmtDays(n){ return Number.isInteger(n) ? String(n) : n.toFixed(1); }
 function msEsc(v){ return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
@@ -3227,7 +3281,7 @@ function buildMonthlySummary(year, month){
       name:e.name+(e.role?'（'+e.role+'）':''),
       expected:expected, attended:attended, missing:missing,
       lateMins:st.totalLateMins,
-      bufUsed:st.totalLateMins-st.overMins,               // 緩衝上限 30 分（與 calcMonthlyStats 相同）
+      bufUsed:st.v27?0:st.totalLateMins-st.overMins,               // 緩衝上限 30 分（與 calcMonthlyStats 相同）
       overMins:st.overMins,
       penalty:st.penalty
     };
@@ -3261,14 +3315,14 @@ function renderMonthlySummarySection(){
   }).join('');
   return '<div class="section"><div class="sec-head">📊 月結摘要 <button onclick="exportMonthlySummaryCsv()" style="font-size:11px;padding:3px 10px;border:none;border-radius:8px;background:var(--gold);color:var(--dark);font-weight:700;cursor:pointer">⬇️ 匯出 CSV</button></div>'+
     '<div style="margin:0 14px 8px;padding:8px 10px;background:var(--gold-lt);border-radius:8px;font-size:11px;color:#8a6d00;font-weight:700;line-height:1.6">'+
-      '⚠️ 「預估遲到扣款」＝超出緩衝分鐘 × NT$3，僅供參考；實際扣款以薪資頁為準。</div>'+
+      '⚠️ 2026 年（含）以前：預估扣款＝超出緩衝分鐘 × NT$3；2027/1 起：取消緩衝，改扣全勤（累計遲到 1～30 分扣 500、31～60 分扣 1000、61 分以上扣 2000）。僅供參考，實際扣款以薪資頁為準。</div>'+
     (r.truncated?'<div style="margin:0 14px 8px;padding:8px 10px;background:var(--red-lt);border-radius:8px;font-size:11px;color:var(--red);font-weight:700;line-height:1.6">⚠️ 這個月的部分打卡資料超出系統載入範圍（僅載入最近 3000 筆），數字可能偏低，請勿直接用來結算。</div>':'')+
     '<div style="overflow-x:auto;padding:4px 14px"><table style="width:100%;border-collapse:collapse;min-width:760px">'+
     '<tr style="border-bottom:2px solid var(--gold)"><th style="'+th+';text-align:left">'+MS_HEADERS[0]+'</th>'+MS_HEADERS.slice(1).map(function(h){ return '<th style="'+th+'">'+h+'</th>'; }).join('')+'</tr>'+
     (body||'<tr><td colspan="8" style="padding:14px;color:#bbb;text-align:center">無在職員工資料</td></tr>')+
     '</table></div>'+
     '<div style="padding:0 14px 10px;font-size:10px;color:#bbb;line-height:1.7">'+
-      '應出勤＝當月工作日（扣週末、國定假日／停班日、已核准請假；半天假扣 0.5 天）｜缺卡＝應出勤日沒有完整上下班卡且當天無請假紀錄，只統計到昨天｜遲到以 09:30 為基準，緩衝每月 30 分（與薪資頁相同）｜淡紅底＝有缺卡</div>'+
+      '應出勤＝當月工作日（扣週末、國定假日／停班日、已核准請假；半天假扣 0.5 天）｜缺卡＝應出勤日沒有完整上下班卡且當天無請假紀錄，只統計到昨天｜遲到以 09:30 為基準；2026 年（含）以前緩衝每月 30 分，2027/1 起無緩衝、改扣全勤（與薪資頁相同）｜淡紅底＝有缺卡</div>'+
     '</div>';
 }
 function exportMonthlySummaryCsv(){
@@ -3514,14 +3568,15 @@ function renderMyReport(myEmp,role,u){
   if(role.canViewSalary){
     const base=myEmp.baseSalary||0;
     $('salGrid').innerHTML='<div class="sal-item"><div class="sal-lbl">底薪</div><div class="sal-val">'+(base?fmt(base):'未設定')+'</div></div>'+
-      '<div class="sal-item"><div class="sal-lbl">遲到扣款</div><div class="sal-val neg">'+(st.penalty>0?'-'+fmt(st.penalty):'NT$0')+'</div></div>'+
+      '<div class="sal-item"><div class="sal-lbl">'+(st.v27?'全勤扣款':'遲到扣款')+'</div><div class="sal-val neg">'+(st.penalty>0?'-'+fmt(st.penalty):'NT$0')+'</div></div>'+
+      (st.v27?'<div class="sal-item"><div class="sal-lbl">本月全勤</div><div class="sal-val '+(st.penalty>0?'bad':'ok')+'">'+fmt(st.fullAttBase-st.penalty)+'</div></div>':'')+
       '<div class="sal-item"><div class="sal-lbl">代墊退款</div><div class="sal-val ok">'+(st.expAmt>0?'+'+fmt(st.expAmt):'NT$0')+'</div></div>'+
       '<div class="sal-item"><div class="sal-lbl">遲到總分</div><div class="sal-val '+(st.totalLateMins>30?'bad':'ok')+'">'+st.totalLateMins+' 分</div></div>';
   } else {
     $('salGrid').innerHTML='<div class="sal-item"><div class="sal-lbl">出勤天數</div><div class="sal-val ok">'+Object.keys(st.days).length+' 天</div></div>'+
       '<div class="sal-item"><div class="sal-lbl">遲到次數</div><div class="sal-val '+(st.lateDays.length>0?'warn':'ok')+'">'+st.lateDays.length+' 次</div></div>'+
       '<div class="sal-item"><div class="sal-lbl">遲到總分</div><div class="sal-val '+(st.totalLateMins>30?'bad':'ok')+'">'+st.totalLateMins+' 分</div></div>'+
-      '<div class="sal-item"><div class="sal-lbl">緩衝剩餘</div><div class="sal-val ok">'+Math.max(0,30-st.totalLateMins)+' 分</div></div>';
+      (st.v27?'<div class="sal-item"><div class="sal-lbl">本月全勤</div><div class="sal-val '+(st.penalty>0?'bad':'ok')+'">'+fmt(st.fullAttBase-st.penalty)+'</div></div>':'<div class="sal-item"><div class="sal-lbl">緩衝剩餘</div><div class="sal-val ok">'+Math.max(0,30-st.totalLateMins)+' 分</div></div>');
   }
   const dayEntries=Object.entries(st.days).sort(function(a,b){return a[0].localeCompare(b[0]);});
   const DAYS=['日','一','二','三','四','五','六'];
